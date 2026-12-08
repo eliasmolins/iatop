@@ -272,9 +272,10 @@ fn modo_captura(args: Args, ruta: PathBuf) -> Result<(), String> {
     };
 
     let backend = TestBackend::new(args.ancho, args.alto);
-    let mut terminal = Terminal::new(backend).map_err(|e| e.to_string())?;
+    // TestBackend no puede fallar (su error es `Infallible`).
+    let Ok(mut terminal) = Terminal::new(backend);
     let mut ui = construir_ui(&args);
-    let frame = terminal.draw(|f| ui::dibujar(f, &servidores, &estados, &mut ui)).map_err(|e| e.to_string())?;
+    let Ok(frame) = terminal.draw(|f| ui::dibujar(f, &servidores, &estados, &mut ui));
 
     let ansi = buffer_a_ansi(frame.buffer);
     std::fs::write(ruta, ansi).map_err(|e| e.to_string())?;

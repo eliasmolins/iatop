@@ -111,9 +111,6 @@ pub struct EstadoUI {
     /// Servidor a punto de borrarse en Opciones › servidores: se borra al
     /// pulsar Supr otra vez; cualquier otra tecla lo cancela.
     pub confirmar_borrado: Option<String>,
-    /// Aviso breve en Opciones › servidores (p. ej. «no se puede borrar el
-    /// último servidor»).
-    pub aviso_servidores: Option<String>,
 }
 
 impl EstadoUI {
@@ -135,7 +132,6 @@ impl EstadoUI {
             prev_tok: Vec::new(),
             sembrado: false,
             confirmar_borrado: None,
-            aviso_servidores: None,
         }
     }
 }
@@ -294,7 +290,6 @@ pub fn dibujar(
                 servidores,
                 temas: &temas,
                 confirmar_borrado: ui.confirmar_borrado.as_deref(),
-                aviso: ui.aviso_servidores.as_deref(),
             };
             menu::dibujar_opciones(frame.buffer_mut(), area, &datos, &p, &t);
         }

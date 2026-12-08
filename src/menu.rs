@@ -663,8 +663,6 @@ pub struct DatosOpciones<'a> {
     pub temas: &'a [String],
     /// Servidor pendiente de confirmar su borrado (pestaña «servidores»).
     pub confirmar_borrado: Option<&'a str>,
-    /// Aviso de la pestaña «servidores».
-    pub aviso: Option<&'a str>,
 }
 
 /// Añadir un servidor desde la pestaña «servidores» (→ sobre «+ añadir»).
@@ -689,26 +687,20 @@ pub enum Supr {
     /// Primera pulsación: queda pendiente de confirmar.
     Confirmar(String),
     /// Segunda pulsación sobre el mismo servidor: borrado.
-    Borrado(String),
-    /// Es el único servidor: no se borra.
-    Ultimo,
+    Borrado,
     /// La selección no es un servidor.
     Nada,
 }
 
 /// Supr sobre el servidor `sel`: la primera vez pide confirmación y la
-/// segunda (con el mismo servidor pendiente) lo borra. Nunca borra el último.
+/// segunda (con el mismo servidor pendiente) lo borra.
 pub fn borrar_servidor(servidores: &mut Vec<Servidor>, sel: usize, pendiente: Option<&str>) -> Supr {
     let Some(s) = servidores.get(sel) else { return Supr::Nada };
-    if servidores.len() <= 1 {
-        return Supr::Ultimo;
-    }
-    let nombre = s.nombre.clone();
-    if pendiente == Some(nombre.as_str()) {
+    if pendiente == Some(s.nombre.as_str()) {
         servidores.remove(sel);
-        Supr::Borrado(nombre)
+        Supr::Borrado
     } else {
-        Supr::Confirmar(nombre)
+        Supr::Confirmar(s.nombre.clone())
     }
 }
 
@@ -889,12 +881,7 @@ fn dibujar_lista(buf: &mut Buffer, area: Rect, datos: &DatosOpciones, p: &Prefer
                 let fg2 = if borrando { t.texto } else { t.atenuado };
                 let _ = escribir(buf, area.left() + 1, y, 20, &s.nombre, fg, fondo, true);
                 let detalle = if borrando {
-                    tr(
-                        p,
-                        "¿Borrarlo? Supr otra vez · otra tecla cancela",
-                        "Remove it? Del again · any other key cancels",
-                    )
-                    .to_string()
+                    tr(p, "¿Borrar? Supr para confirmar", "Remove? Press Del to confirm").to_string()
                 } else {
                     let base = s.url.clone().unwrap_or_else(|| s.director.clone());
                     match (&s.chat, &s.motor) {
@@ -922,12 +909,6 @@ fn dibujar_lista(buf: &mut Buffer, area: Rect, datos: &DatosOpciones, p: &Prefer
             if y < area.bottom() {
                 let sel = datos.sel == datos.servidores.len();
                 pintar_fila_entrada(buf, area, y, sel, &format!("+ {}", tr(p, "añadir servidor", "add server")), t);
-                y = y.saturating_add(2);
-            }
-            if let Some(aviso) = datos.aviso
-                && y < area.bottom()
-            {
-                let _ = escribir(buf, area.left() + 1, y, ancho_izq_de(area), aviso, t.rojo, t.fondo, false);
             }
         }
         _ => {
@@ -1014,8 +995,8 @@ fn dibujar_detalle(buf: &mut Buffer, area: Rect, datos: &DatosOpciones, p: &Pref
         4 => {
             let ayuda = tr(
                 p,
-                "Supr borra el servidor elegido (pide confirmación; el último no se borra). → sobre «+ añadir» crea uno nuevo que luego se edita en config.toml. Al cerrar se guarda y la versión anterior queda en config.toml.anterior.",
-                "Del removes the selected server (asks first; the last one is kept). → on «+ add» creates a new one to edit in config.toml. Closing saves, keeping the previous version in config.toml.anterior.",
+                "Supr: borrar servidor. Las direcciones se editan en config.toml.",
+                "Del: remove server. Addresses are edited in config.toml.",
             );
             if let Some(s) = datos.servidores.get(datos.sel) {
                 let mut lineas = vec![format!("{}: {}", tr(p, "nombre", "name"), s.nombre)];
@@ -1219,7 +1200,7 @@ mod tests {
     }
 
     #[test]
-    fn borrar_pide_confirmacion_y_nunca_el_ultimo() {
+    fn borrar_pide_confirmacion() {
         let mut s = servidores(&["a", "b"]);
         // Primera Supr: solo pide confirmación.
         assert_eq!(borrar_servidor(&mut s, 1, None), Supr::Confirmar("b".into()));
@@ -1227,13 +1208,13 @@ mod tests {
         // Confirmación pendiente de otro servidor: vuelve a pedirla.
         assert_eq!(borrar_servidor(&mut s, 1, Some("a")), Supr::Confirmar("b".into()));
         // Segunda Supr sobre el mismo: borrado.
-        assert_eq!(borrar_servidor(&mut s, 1, Some("b")), Supr::Borrado("b".into()));
-        assert_eq!(s.len(), 1);
-        // El último no se borra ni confirmando.
-        assert_eq!(borrar_servidor(&mut s, 0, Some("a")), Supr::Ultimo);
+        assert_eq!(borrar_servidor(&mut s, 1, Some("b")), Supr::Borrado);
         assert_eq!(s.len(), 1);
         // «+ añadir» no es un servidor.
         assert_eq!(borrar_servidor(&mut s, 1, None), Supr::Nada);
+        // El último también se borra.
+        assert_eq!(borrar_servidor(&mut s, 0, Some("a")), Supr::Borrado);
+        assert!(s.is_empty());
     }
 
     #[test]

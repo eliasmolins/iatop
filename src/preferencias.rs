@@ -215,8 +215,7 @@ pub fn guardar(ruta: &Path, servidores: Option<&[iatop_servidores::config::Servi
         .and_then(|t| t.parse::<toml::Value>().ok())
         .unwrap_or_else(|| toml::Value::Table(toml::map::Map::new()));
     let tabla = valor.as_table_mut().expect("valor nuevo es tabla");
-    // Nunca se guarda una lista de servidores vacía: se conserva la del archivo.
-    if let Some(servidores) = servidores.filter(|s| !s.is_empty()) {
+    if let Some(servidores) = servidores {
         let serv: Vec<toml::Value> = servidores
             .iter()
             .map(|s| {
@@ -246,12 +245,11 @@ pub fn guardar(ruta: &Path, servidores: Option<&[iatop_servidores::config::Servi
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(texto) = toml::to_string(&valor) {
-        // La versión anterior queda en `config.toml.anterior` por si hay que
-        // deshacer (solo si cambia algo).
+        // Copia de la versión anterior en `config.toml.bak` (solo si cambia).
         let previo = std::fs::read_to_string(ruta).ok();
         if previo.as_deref() != Some(texto.as_str()) {
             if previo.is_some() {
-                let _ = std::fs::copy(ruta, ruta.with_extension("toml.anterior"));
+                let _ = std::fs::copy(ruta, ruta.with_extension("toml.bak"));
             }
             let _ = std::fs::write(ruta, texto);
         }

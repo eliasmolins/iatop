@@ -514,32 +514,19 @@ fn manejar_tecla(
             // Supr sobre un servidor: confirmar y luego borrar. Cualquier otra
             // tecla cancela un borrado pendiente.
             if pestana == 4 && matches!(key.code, KeyCode::Delete | KeyCode::Backspace) {
-                ui.aviso_servidores = None;
                 match menu::borrar_servidor(&mut fuentes.servidores, sel, ui.confirmar_borrado.as_deref()) {
                     menu::Supr::Confirmar(nombre) => ui.confirmar_borrado = Some(nombre),
-                    menu::Supr::Borrado(nombre) => {
+                    menu::Supr::Borrado => {
                         ui.confirmar_borrado = None;
-                        ui.aviso_servidores =
-                            Some(format!("{} «{nombre}»", menu::tr(&preferencias::prefs(), "borrado", "removed")));
                         let n2 = fuentes.servidores.len() + 1;
                         ui.vista = Vista::Opciones { pestana, sel: sel.min(n2.saturating_sub(1)) };
-                    }
-                    menu::Supr::Ultimo => {
-                        ui.aviso_servidores = Some(
-                            menu::tr(
-                                &preferencias::prefs(),
-                                "el último servidor no se borra",
-                                "the last server cannot be removed",
-                            )
-                            .to_string(),
-                        );
+                        ui.activo = ui.activo.min(fuentes.servidores.len().saturating_sub(1));
                     }
                     menu::Supr::Nada => ui.confirmar_borrado = None,
                 }
                 return false;
             }
             ui.confirmar_borrado = None;
-            ui.aviso_servidores = None;
             let temas = tema::listar_temas();
             let n = n_entradas(pestana, fuentes.servidores.len(), temas.len());
             let dir = match key.code {

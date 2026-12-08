@@ -11,7 +11,7 @@ en una máquina o en toda una flota, en vivo, desde cualquier terminal.
 [![Licencia: GPL v3](https://img.shields.io/badge/licencia-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/hecho%20con-Rust%20🦀-orange.svg)](https://www.rust-lang.org)
 [![ratatui](https://img.shields.io/badge/TUI-ratatui-8b5cf6.svg)](https://ratatui.rs)
-![Versión](https://img.shields.io/badge/versión-0.3.0-f59e0b.svg)
+![Versión](https://img.shields.io/badge/versión-0.3.1-f59e0b.svg)
 
 [English](README.md) · [Español](README.es.md)
 

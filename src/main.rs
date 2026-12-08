@@ -511,6 +511,35 @@ fn manejar_tecla(
                 ui.vista = Vista::Principal;
                 return false;
             }
+            // Supr sobre un servidor: confirmar y luego borrar. Cualquier otra
+            // tecla cancela un borrado pendiente.
+            if pestana == 4 && matches!(key.code, KeyCode::Delete | KeyCode::Backspace) {
+                ui.aviso_servidores = None;
+                match menu::borrar_servidor(&mut fuentes.servidores, sel, ui.confirmar_borrado.as_deref()) {
+                    menu::Supr::Confirmar(nombre) => ui.confirmar_borrado = Some(nombre),
+                    menu::Supr::Borrado(nombre) => {
+                        ui.confirmar_borrado = None;
+                        ui.aviso_servidores =
+                            Some(format!("{} «{nombre}»", menu::tr(&preferencias::prefs(), "borrado", "removed")));
+                        let n2 = fuentes.servidores.len() + 1;
+                        ui.vista = Vista::Opciones { pestana, sel: sel.min(n2.saturating_sub(1)) };
+                    }
+                    menu::Supr::Ultimo => {
+                        ui.aviso_servidores = Some(
+                            menu::tr(
+                                &preferencias::prefs(),
+                                "el último servidor no se borra",
+                                "the last server cannot be removed",
+                            )
+                            .to_string(),
+                        );
+                    }
+                    menu::Supr::Nada => ui.confirmar_borrado = None,
+                }
+                return false;
+            }
+            ui.confirmar_borrado = None;
+            ui.aviso_servidores = None;
             let temas = tema::listar_temas();
             let n = n_entradas(pestana, fuentes.servidores.len(), temas.len());
             let dir = match key.code {
@@ -522,7 +551,7 @@ fn manejar_tecla(
             };
             match key.code {
                 KeyCode::Up | KeyCode::Down => {
-                    let sel = (sel as i64 + i64::from(dir > 0)).clamp(0, n.saturating_sub(1) as i64) as usize;
+                    let sel = (sel as i64 + i64::from(dir)).clamp(0, n.saturating_sub(1) as i64) as usize;
                     ui.vista = Vista::Opciones { pestana, sel };
                     if pestana == 5 {
                         preview_tema(&temas, sel);
@@ -640,7 +669,7 @@ fn manejar_tecla(
 fn n_entradas(pestaña: usize, n_servidores: usize, n_temas: usize) -> usize {
     match pestaña {
         0..=3 => menu::ids_de(pestaña).len(),
-        4 => n_servidores + 2,
+        4 => n_servidores + 1,
         _ => n_temas,
     }
 }

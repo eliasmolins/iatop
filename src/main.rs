@@ -22,6 +22,7 @@ mod limpio;
 mod llamacpp;
 mod menu;
 mod motores;
+mod nvidia;
 mod ollama;
 mod preferencias;
 mod sistema;

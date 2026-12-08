@@ -11,7 +11,7 @@ on one machine or a whole fleet, live, from any terminal.
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/built%20with-Rust%20🦀-orange.svg)](https://www.rust-lang.org)
 [![ratatui](https://img.shields.io/badge/TUI-ratatui-8b5cf6.svg)](https://ratatui.rs)
-![Status](https://img.shields.io/badge/version-0.2.0-f59e0b.svg)
+![Status](https://img.shields.io/badge/version-0.3.0-f59e0b.svg)
 
 [English](README.md) · [Español](README.es.md)
 
@@ -33,7 +33,7 @@ Is it reading the prompt or writing? How fast? How much of that 1M-token context
 |---|---|
 | ⚡ **Live speed** | Smooth solid graphs of *writing* and *reading* tokens/s (block, braille or line), with big digits for the current value, peak and average. |
 | 💬 **Every conversation** | One row per slot: state (writing · reading · idle · free), live tok/s, tokens written, and a segmented context bar *cache │ prompt │ written* over the full window. |
-| 🌡️ **The machine** | CPU, GPU, RAM (model vs. rest of the system), temperatures and power — htop-style meters with true-colour gradients. For a server on the same machine iatop reads them straight from Linux (`/proc`, `/sys`). |
+| 🌡️ **The machine** | CPU, GPU, RAM (model vs. rest of the system), temperatures and power — htop-style meters with true-colour gradients. For a server on the same machine iatop reads them straight from Linux (`/proc`, `/sys`; AMD GPUs through `amdgpu`, NVIDIA GPUs through `nvidia-smi`). |
 | 🌐 **A whole fleet** | Monitor many servers from your laptop: tabs per server, a green/red connection dot, and an overview of all of them with `v`. |
 | 🧾 **Last answer & totals** | Time to first token, prompt and generation speed, tokens read/written, cache hit rate. |
 | 🏭 **Queues & services** | See what else is running next to the model and what is waiting for its turn. |

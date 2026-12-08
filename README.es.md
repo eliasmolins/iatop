@@ -11,7 +11,7 @@ en una máquina o en toda una flota, en vivo, desde cualquier terminal.
 [![Licencia: GPL v3](https://img.shields.io/badge/licencia-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/hecho%20con-Rust%20🦀-orange.svg)](https://www.rust-lang.org)
 [![ratatui](https://img.shields.io/badge/TUI-ratatui-8b5cf6.svg)](https://ratatui.rs)
-![Estado](https://img.shields.io/badge/estado-v0.1%20en%20desarrollo-f59e0b.svg)
+![Versión](https://img.shields.io/badge/versión-0.3.0-f59e0b.svg)
 
 [English](README.md) · [Español](README.es.md)
 
@@ -34,7 +34,7 @@ encantan (`btop`, `bat`, `fzf`) y sin montar un Grafana.
 |---|---|
 | ⚡ **Velocidad en vivo** | Gráficas sólidas y suaves de tokens/s *escribiendo* y *leyendo* (bloques, braille o línea), con dígitos grandes para el valor actual, el pico y la media. |
 | 💬 **Cada conversación** | Una fila por conversación: estado (escribiendo · leyendo · en reposo · libre), tok/s en vivo, tokens escritos y una barra de contexto por tramos *caché │ prompt │ escrito* sobre la ventana completa. |
-| 🌡️ **La máquina** | CPU, GPU, RAM (el modelo frente al resto del sistema), temperaturas y potencia, con medidores estilo htop en degradado de color verdadero. Si el servidor está en la misma máquina, iatop los lee directamente de Linux (`/proc`, `/sys`). |
+| 🌡️ **La máquina** | CPU, GPU, RAM (el modelo frente al resto del sistema), temperaturas y potencia, con medidores estilo htop en degradado de color verdadero. Si el servidor está en la misma máquina, iatop los lee directamente de Linux (`/proc`, `/sys`; GPUs AMD con `amdgpu` y NVIDIA con `nvidia-smi`). |
 | 🌐 **Toda la flota** | Vigila muchos servidores desde tu portátil: una pestaña por servidor, un punto verde o rojo de conexión y una vista general de todos con `v`. |
 | 🧾 **Última respuesta y totales** | Tiempo hasta el primer token, velocidad de lectura y escritura, tokens leídos y escritos, aciertos de caché. |
 | 🏭 **Colas y servicios** | Qué más corre junto al modelo y qué espera su turno. |

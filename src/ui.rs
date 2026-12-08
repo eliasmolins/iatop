@@ -350,7 +350,10 @@ fn dibujar_servidor(
     let modelos: &[crate::datos::ModeloCargado] = chat.map_or(&[], |c| &c.modelos);
     // Sin última respuesta, totales, servicios ni cola, la fila de abajo sobra.
     let con_inferiores = !(chat.is_some_and(|c| c.ultima.is_none() && c.totales.is_none()) && ocultos[3] && ocultos[4]);
-    let filas = if modelos.is_empty() { slots.len() } else { modelos.len() };
+    // Ollama: el panel ² lista los modelos cargados (aunque no haya ninguno).
+    let es_ollama = chat.and_then(|c| c.info.as_ref()).and_then(|i| i.motor.as_deref()) == Some("Ollama");
+    let con_modelos = es_ollama || !modelos.is_empty();
+    let filas = if con_modelos { modelos.len().max(1) } else { slots.len() };
     let sec = dividir(area, filas, p, &ocultos, con_inferiores);
 
     if let Some(rect) = sec.medidores {
@@ -360,7 +363,7 @@ fn dibujar_servidor(
         dibujar_panel_grafica(buf, rect, &datos, ui, t, p, uso);
     }
     if let Some(rect) = sec.conversaciones {
-        if modelos.is_empty() {
+        if !con_modelos {
             dibujar_conversaciones(buf, rect, &datos, ui, slots, t, p);
         } else {
             dibujar_modelos(buf, rect, modelos, t, p);
@@ -1971,6 +1974,11 @@ fn dibujar_modelos(buf: &mut Buffer, area: Rect, modelos: &[crate::datos::Modelo
         menu::tr_ref(p, "contexto", "context"),
         menu::tr_ref(p, "se descarga", "unloads at"),
     );
+    if modelos.is_empty() {
+        let aviso = menu::tr_ref(p, "ningún modelo cargado", "no model loaded");
+        escribir(buf, x0, inner.top(), inner.width.saturating_sub(2), aviso, t.atenuado, t.fondo, false);
+        return;
+    }
     escribir(buf, x0 + 2, inner.top(), inner.width.saturating_sub(3), &cab, t.terciario, t.fondo, false);
     for (i, m) in modelos.iter().enumerate() {
         let y = inner.top() + 1 + i as u16;

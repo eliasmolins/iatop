@@ -3,7 +3,8 @@
 
 //! Lectura de la máquina local (Linux) para los servidores que corren en el
 //! mismo equipo que iatop: uso de CPU (de `/proc/stat`), memoria
-//! (`/proc/meminfo`), uso de GPU (`gpu_busy_percent` de amdgpu en `/sys`) y
+//! (`/proc/meminfo`), uso de GPU (`gpu_busy_percent` de amdgpu en `/sys` o
+//! `nvidia-smi` para NVIDIA) y
 //! temperaturas (`/sys/class/hwmon`). Todo es opcional: lo que no exista se
 //! deja en `None` y la interfaz lo muestra vacío.
 
@@ -42,9 +43,14 @@ pub fn porcentaje_cpu(antes: MuestraCpu, ahora: MuestraCpu) -> Option<u32> {
     Some(((dob as f64 / dt as f64) * 100.0).round().clamp(0.0, 100.0) as u32)
 }
 
-/// % de uso de la GPU (amdgpu expone `gpu_busy_percent`); el máximo de las
-/// tarjetas que lo tengan.
+/// % de uso de la GPU: amdgpu (`gpu_busy_percent` en `/sys`) o, si no hay,
+/// NVIDIA (`nvidia-smi`).
 pub fn leer_gpu() -> Option<u32> {
+    leer_gpu_amd().or_else(|| crate::nvidia::leer().and_then(|n| n.uso))
+}
+
+/// % de uso de las GPUs AMD; el máximo de las tarjetas que lo tengan.
+fn leer_gpu_amd() -> Option<u32> {
     let mut mejor: Option<u32> = None;
     for entrada in fs::read_dir("/sys/class/drm").ok()?.flatten() {
         let ruta = entrada.path().join("device/gpu_busy_percent");
@@ -97,6 +103,13 @@ fn leer_temperaturas() -> Option<Temperatura> {
             }
             _ => {}
         }
+    }
+    // Sin amdgpu: temperatura y potencia de las NVIDIA, si las hay.
+    if gpu.is_none()
+        && let Some(n) = crate::nvidia::leer()
+    {
+        gpu = n.temperatura;
+        vatios = vatios.or(n.vatios);
     }
     if cpu.is_none() && gpu.is_none() && vatios.is_none() {
         return None;

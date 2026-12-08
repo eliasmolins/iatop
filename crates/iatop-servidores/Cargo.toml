@@ -1,0 +1,13 @@
+[package]
+name = "iatop_servidores"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Server list, configuration and polling threads for iatop"
+license = "GPL-3.0-or-later"
+authors = ["Elías Molins <https://github.com/eliasmolins>"]
+repository = "https://github.com/eliasmolins/iatop"
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"

@@ -1,0 +1,30 @@
+[package]
+name = "iatop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "htop for your AI servers: a terminal monitor for local LLM inference (llama.cpp, halogen)"
+license = "GPL-3.0-or-later"
+authors = ["Elías Molins <https://github.com/eliasmolins>"]
+repository = "https://github.com/eliasmolins/iatop"
+readme = "README.md"
+keywords = ["llm", "monitoring", "tui", "llama-cpp", "terminal"]
+categories = ["command-line-utilities", "visualization"]
+exclude = ["docs/", "scripts/", ".github/"]
+
+[workspace]
+members = ["crates/iatop-servidores"]
+
+[dependencies]
+crossterm = "0.29.0"
+iatop_servidores = { path = "crates/iatop-servidores", version = "0.1.0" }
+ratatui = "0.30.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+ureq = "3.6.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

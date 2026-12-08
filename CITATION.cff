@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use iatop, please cite it as below."
+title: "iatop: htop for your AI servers"
+type: software
+authors:
+  - given-names: "Elías"
+    family-names: "Molins"
+    website: "https://github.com/eliasmolins"
+repository-code: "https://github.com/eliasmolins/iatop"
+license: GPL-3.0-or-later
+version: 0.1.0
+date-released: 2026-12-07
+keywords: [llm, monitoring, tui, terminal, llama.cpp, vllm, ollama, rust, ratatui]

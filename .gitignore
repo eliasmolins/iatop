@@ -1,0 +1,4 @@
+/target
+*.ans
+*.png
+!docs/*.png

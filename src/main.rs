@@ -10,7 +10,7 @@
 //!
 //! Qué servidores vigilar sale de la configuración (`~/.config/iatop/config.toml`
 //! o `--config RUTA`) y de los argumentos: `iatop` (todos), `iatop gpu-box`
-//! (solo ese), `iatop --url URL` (un llama-server suelto) o
+//! (solo ese), `iatop --url URL` (un servidor suelto: llama.cpp, vLLM u Ollama) o
 //! `iatop --director URL`. La carga y selección las
 //! hace la librería [`iatop_servidores`].
 
@@ -21,10 +21,13 @@ mod graficas;
 mod limpio;
 mod llamacpp;
 mod menu;
+mod motores;
+mod ollama;
 mod preferencias;
 mod sistema;
 mod tema;
 mod ui;
+mod vllm;
 
 use crate::datos::Instantanea;
 use crate::fuentes::GestorSondeos;
@@ -168,7 +171,8 @@ fn parsear_args() -> Args {
 fn imprimir_ayuda() {
     println!("iatop — monitor de IA de varios servidores para terminal\n");
     println!("uso: iatop [opciones] [servidor...]");
-    println!("     iatop --url http://localhost:8080      (llama-server / halogen)");
+    println!("     iatop --url http://localhost:8080      (llama.cpp, vLLM u Ollama: se detecta)");
+    println!("     iatop --url URL --motor vllm           (fija el motor: llama.cpp, vllm, ollama)");
     println!("     iatop --director URL [--chat URL]");
     println!("\nopciones:");
     println!("  --muestras          usa los JSON de muestras/ en lugar de la red");
@@ -182,7 +186,7 @@ fn imprimir_ayuda() {
     println!("  --demo-valor N      valor de los números grandes (solo capturas)");
     println!("  -h, --help          esta ayuda");
     println!("      --version       versión y autoría");
-    println!("\nservidor: nombre de la configuración (p. ej. gpu-box), --url URL o --director URL.");
+    println!("\nservidor: nombre de la configuración (p. ej. gpu-box), --url URL [--motor M] o --director URL.");
     println!("Sin argumentos se vigilan todos los servidores de la configuración.");
 }
 
@@ -491,7 +495,11 @@ fn manejar_tecla(
                 let nuevo_sondeo = preferencias::prefs().sondeo;
                 let iguales = fuentes.servidores.len() == snapshot.0.len()
                     && fuentes.servidores.iter().zip(&snapshot.0).all(|(a, b)| {
-                        a.nombre == b.nombre && a.url == b.url && a.director == b.director && a.chat == b.chat
+                        a.nombre == b.nombre
+                            && a.url == b.url
+                            && a.motor == b.motor
+                            && a.director == b.director
+                            && a.chat == b.chat
                     });
                 if !iguales || (nuevo_sondeo - snapshot.1).abs() > f64::EPSILON {
                     *snapshot = (fuentes.servidores.clone(), nuevo_sondeo);

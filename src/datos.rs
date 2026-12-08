@@ -78,6 +78,11 @@ pub struct Slot {
     pub cache: Option<u64>,
     #[serde(default)]
     pub generados: Option<u64>,
+    /// tok/s de la conversación dado por el adaptador (vLLM: estimado como la
+    /// velocidad total entre las peticiones en curso). Sin él, la UI lo
+    /// calcula con la diferencia de `generados` entre fotogramas.
+    #[serde(default)]
+    pub tok_s: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize, Clone)]
@@ -110,6 +115,21 @@ pub struct ChatApi {
     pub slots: Vec<Slot>,
     #[serde(default)]
     pub historia: Vec<PuntoHistoria>,
+    /// Modelos cargados (Ollama): se pintan en lugar de las conversaciones.
+    #[serde(default)]
+    pub modelos: Vec<ModeloCargado>,
+}
+
+/// Un modelo cargado en memoria (Ollama, `/api/ps`).
+#[derive(Debug, Default, Deserialize, Clone, PartialEq)]
+pub struct ModeloCargado {
+    pub nombre: String,
+    /// Memoria que ocupa, en GiB, y la parte que está en la GPU.
+    pub gib: f64,
+    pub gib_gpu: f64,
+    pub contexto: Option<u64>,
+    /// Hora local a la que se descarga si nadie lo usa («12:29»).
+    pub expira: Option<String>,
 }
 
 // ===========================================================================

@@ -117,3 +117,16 @@ pub fn es_local(url: &str) -> bool {
     }
     fs::read_to_string("/etc/hostname").is_ok_and(|h| h.trim().eq_ignore_ascii_case(&host))
 }
+
+/// Datos de la máquina para un servidor en `base`: si es local, el % de CPU
+/// (por diferencia con la lectura anterior, que se guarda en `cpu_previa`) y
+/// el % de GPU. Devuelve `(local, cpu, gpu)`.
+pub fn maquina(base: &str, cpu_previa: &mut Option<MuestraCpu>) -> (bool, Option<u32>, Option<u32>) {
+    if !es_local(base) {
+        return (false, None, None);
+    }
+    let nueva = leer_cpu();
+    let pct = cpu_previa.zip(nueva).and_then(|(a, b)| porcentaje_cpu(a, b));
+    *cpu_previa = nueva;
+    (true, pct, leer_gpu())
+}

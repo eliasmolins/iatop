@@ -22,9 +22,9 @@ use std::collections::HashMap;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Segundos de historia que se conservan.
-const HISTORIA_MAX_S: f64 = 15.0 * 60.0;
+pub(crate) const HISTORIA_MAX_S: f64 = 15.0 * 60.0;
 /// Cada cuánto se vuelve a pedir `/props` (cambia poco).
-const PASO_PROPS_S: u64 = 30;
+pub(crate) const PASO_PROPS_S: u64 = 30;
 
 /// Lo que el adaptador recuerda de un servidor entre sondeos.
 #[derive(Default)]
@@ -48,24 +48,36 @@ struct Lectura {
     metricas: HashMap<String, f64>,
 }
 
-fn ahora_epoch() -> f64 {
+pub(crate) fn ahora_epoch() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// Parsea el texto Prometheus de `/metrics` (`nombre valor`, sin etiquetas).
+/// Parsea el texto Prometheus de `/metrics`. Las etiquetas `{…}` se quitan
+/// del nombre y las series con el mismo nombre se suman (una por slot, motor o
+/// modelo). Los valores no finitos (`NaN`, `+Inf`) se ignoran.
 pub fn parsear_metricas(texto: &str) -> HashMap<String, f64> {
-    texto
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .filter_map(|l| {
-            let mut partes = l.split_whitespace();
-            let nombre = partes.next()?;
-            let valor = partes.next()?.parse::<f64>().ok()?;
-            // Las etiquetas `{…}` se quitan del nombre.
-            let nombre = nombre.split('{').next().unwrap_or(nombre);
-            Some((nombre.to_string(), valor))
-        })
-        .collect()
+    let mut m: HashMap<String, f64> = HashMap::new();
+    for l in texto.lines().filter(|l| !l.starts_with('#')) {
+        // El nombre acaba en `{` (etiquetas, que pueden llevar espacios) o en
+        // el primer espacio; el valor es lo que sigue a la `}`.
+        let (nombre, resto) = match l.find('{') {
+            Some(i) => match l[i..].find('}') {
+                Some(j) => (&l[..i], &l[i + j + 1..]),
+                None => continue,
+            },
+            None => match l.split_once(char::is_whitespace) {
+                Some(par) => par,
+                None => continue,
+            },
+        };
+        let Some(valor) = resto.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()) else {
+            continue;
+        };
+        if valor.is_finite() && !nombre.is_empty() {
+            *m.entry(nombre.to_string()).or_insert(0.0) += valor;
+        }
+    }
+    m
 }
 
 /// Lee un número entero de `v[clave]`.
@@ -219,15 +231,7 @@ pub fn sondear(agente: &ureq::Agent, url: &str, est: &mut EstadoLlama) -> Result
     }
 
     // Máquina local: CPU, GPU, memoria y temperaturas.
-    let local = sistema::es_local(base);
-    let (cpu, gpu) = if local {
-        let nueva = sistema::leer_cpu();
-        let pct = est.cpu.zip(nueva).and_then(|(a, b)| sistema::porcentaje_cpu(a, b));
-        est.cpu = nueva;
-        (pct, sistema::leer_gpu())
-    } else {
-        (None, None)
-    };
+    let (local, cpu, gpu) = sistema::maquina(base, &mut est.cpu);
 
     let t = ahora_epoch();
     if est.anterior.is_some() {
@@ -260,6 +264,7 @@ pub fn sondear(agente: &ureq::Agent, url: &str, est: &mut EstadoLlama) -> Result
         }),
         slots,
         historia: est.historia.clone(),
+        modelos: Vec::new(),
     };
     Ok(Instantanea {
         chat: Some(chat),
@@ -282,6 +287,18 @@ mod tests {
             parsear_metricas("# HELP x\nllamacpp:prompt_tokens_total 38\nllamacpp:n_decode_total{slot=\"0\"} 198\n");
         assert_eq!(m.get("llamacpp:prompt_tokens_total"), Some(&38.0));
         assert_eq!(m.get("llamacpp:n_decode_total"), Some(&198.0));
+    }
+
+    #[test]
+    fn metricas_con_etiquetas_se_suman() {
+        let m = parsear_metricas(
+            "vllm:prompt_tokens_total{engine=\"0\",model_name=\"a b\"} 10.0\n\
+             vllm:prompt_tokens_total{engine=\"1\",model_name=\"a b\"} 5.0\n\
+             vllm:ttft_seconds_bucket{le=\"+Inf\"} 3\nraro NaN\n",
+        );
+        assert_eq!(m.get("vllm:prompt_tokens_total"), Some(&15.0));
+        assert_eq!(m.get("vllm:ttft_seconds_bucket"), Some(&3.0));
+        assert!(!m.contains_key("raro"));
     }
 
     #[test]

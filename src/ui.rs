@@ -164,7 +164,7 @@ fn filas_medidores(p: &Preferencias) -> (u16, u16) {
 
 /// Reparte el área central según lo visible. A 80×24 se ocultan los inferiores;
 /// a 160×48 todo luce con holgura.
-fn dividir(area: Rect, n_slots: usize, p: &Preferencias, ocultos: &[bool; 5]) -> Secciones {
+fn dividir(area: Rect, n_slots: usize, p: &Preferencias, ocultos: &[bool; 5], con_inferiores: bool) -> Secciones {
     let w = area.width;
     let h = area.height;
     let vis_med = !ocultos[2] && filas_medidores(p).0 + filas_medidores(p).1 > 0;
@@ -182,7 +182,7 @@ fn dividir(area: Rect, n_slots: usize, p: &Preferencias, ocultos: &[bool; 5]) ->
     // Paneles inferiores sólo en pantallas grandes.
     // «última respuesta» y «totales» siempre que quepan; con servicios o cola,
     // la fila es más alta.
-    let vis_inf = w >= 120;
+    let vis_inf = w >= 120 && con_inferiores;
     let inferiores_alto = if !vis_inf {
         0
     } else if vis_serv || vis_cola {
@@ -333,16 +333,38 @@ fn dibujar_servidor(
         ocultos[3] = true;
         ocultos[4] = true;
     }
-    let sec = dividir(area, slots.len(), p, &ocultos);
+    // Cola vacía y sin modos (no es una API de director): fuera.
+    if datos.estado.as_ref().is_some_and(|e| e.trabajos.is_empty() && e.modos.is_empty()) {
+        ocultos[4] = true;
+    }
+    // Motores que no publican velocidad (Ollama): el panel ¹ pinta el uso de
+    // la máquina si es local, y si no se oculta.
+    let chat = datos.chat.as_ref();
+    let sin_velocidad = chat.is_some_and(|c| {
+        !c.historia.is_empty() && c.historia.iter().all(|h| h.escritura.is_none() && h.lectura.is_none())
+    });
+    let uso = sin_velocidad && chat.is_some_and(|c| c.historia.iter().any(|h| h.cpu.is_some() || h.gpu.is_some()));
+    if sin_velocidad && !uso {
+        ocultos[0] = true;
+    }
+    let modelos: &[crate::datos::ModeloCargado] = chat.map_or(&[], |c| &c.modelos);
+    // Sin última respuesta, totales, servicios ni cola, la fila de abajo sobra.
+    let con_inferiores = !(chat.is_some_and(|c| c.ultima.is_none() && c.totales.is_none()) && ocultos[3] && ocultos[4]);
+    let filas = if modelos.is_empty() { slots.len() } else { modelos.len() };
+    let sec = dividir(area, filas, p, &ocultos, con_inferiores);
 
     if let Some(rect) = sec.medidores {
         dibujar_medidores(buf, rect, &datos, ok, t, p);
     }
     if let Some(rect) = sec.grafica {
-        dibujar_panel_grafica(buf, rect, &datos, ui, t, p);
+        dibujar_panel_grafica(buf, rect, &datos, ui, t, p, uso);
     }
     if let Some(rect) = sec.conversaciones {
-        dibujar_conversaciones(buf, rect, &datos, ui, slots, t, p);
+        if modelos.is_empty() {
+            dibujar_conversaciones(buf, rect, &datos, ui, slots, t, p);
+        } else {
+            dibujar_modelos(buf, rect, modelos, t, p);
+        }
     }
     if let Some(rect) = sec.inferiores {
         dibujar_inferiores(buf, rect, &datos, ok, &ocultos, t, p);
@@ -909,13 +931,23 @@ struct DatosGrafica {
     media_lectura: f64,
 }
 
-fn dibujar_panel_grafica(buf: &mut Buffer, area: Rect, datos: &Instantanea, ui: &EstadoUI, t: &Tema, p: &Preferencias) {
-    let block = panel_con_tecla(
-        "¹",
-        &format!("{} · {}", menu::tr_ref(p, "velocidad", "speed"), ui.ventana.etiqueta(p)),
-        t.escritura,
-        t,
-    );
+/// Panel ¹. Con `uso` (motores que no publican velocidad, como Ollama) pinta
+/// el uso de CPU y GPU de la máquina en lugar de los tokens/s.
+fn dibujar_panel_grafica(
+    buf: &mut Buffer,
+    area: Rect,
+    datos: &Instantanea,
+    ui: &EstadoUI,
+    t: &Tema,
+    p: &Preferencias,
+    uso: bool,
+) {
+    let titulo = if uso {
+        menu::tr_ref(p, "uso de la máquina", "machine usage")
+    } else {
+        menu::tr_ref(p, "velocidad", "speed")
+    };
+    let block = panel_con_tecla("¹", &format!("{titulo} · {}", ui.ventana.etiqueta(p)), t.escritura, t);
     let inner = block.inner(area);
     block.render(area, buf);
     if inner.is_empty() {
@@ -923,7 +955,10 @@ fn dibujar_panel_grafica(buf: &mut Buffer, area: Rect, datos: &Instantanea, ui: 
     }
     rellenar(buf, inner, t.fondo);
 
-    let datos_g = preparar_datos_grafica(datos, ui.ventana);
+    let datos_g = if uso { preparar_datos_uso(datos, ui.ventana) } else { preparar_datos_grafica(datos, ui.ventana) };
+    // En modo uso, la segunda gráfica (GPU) solo si hay lecturas de GPU.
+    let hay_gpu = datos.chat.as_ref().is_some_and(|c| c.historia.iter().any(|h| h.gpu.is_some()));
+    let mostrar_lectura = if uso { hay_gpu } else { p.mostrar_lectura };
     let simbolo = Simbolo::desde_nombre(&p.simbolo_grafica);
     let relleno = |c: Color| if p.relleno_grafica { Some(c) } else { None };
 
@@ -942,13 +977,17 @@ fn dibujar_panel_grafica(buf: &mut Buffer, area: Rect, datos: &Instantanea, ui: 
     // Tope: fija o automática (máximo + 10 %). En reposo hay un suelo de
     // escala (0–50 tok/s escritura, 0–1,000 lectura) para que el eje no se
     // comprima a rangos absurdos cuando no hay actividad.
-    let tope_esc =
-        if p.escala == "fija" { (p.escala_valor as f64).max(10.0) } else { (datos_g.max_escritura * 1.1).max(50.0) };
-    let tope_lec =
-        if p.escala == "fija" { (p.escala_valor as f64).max(10.0) } else { (datos_g.max_lectura * 1.1).max(1000.0) };
+    let (tope_esc, tope_lec) = if uso {
+        (100.0, 100.0)
+    } else if p.escala == "fija" {
+        let v = (p.escala_valor as f64).max(10.0);
+        (v, v)
+    } else {
+        ((datos_g.max_escritura * 1.1).max(50.0), (datos_g.max_lectura * 1.1).max(1000.0))
+    };
     let ancho_escala = ancho_de_escala(tope_esc.max(tope_lec));
 
-    let area_esc = if p.mostrar_lectura { fila_escritura } else { fila_escritura.merge(fila_lectura) };
+    let area_esc = if mostrar_lectura { fila_escritura } else { fila_escritura.merge(fila_lectura) };
     dibujar_grafica_uno(
         buf,
         area_esc,
@@ -963,7 +1002,7 @@ fn dibujar_panel_grafica(buf: &mut Buffer, area: Rect, datos: &Instantanea, ui: 
         t,
         Some(t.pista),
     );
-    if p.mostrar_lectura {
+    if mostrar_lectura {
         dibujar_grafica_uno(
             buf,
             fila_lectura,
@@ -980,7 +1019,12 @@ fn dibujar_panel_grafica(buf: &mut Buffer, area: Rect, datos: &Instantanea, ui: 
         );
     }
 
-    dibujar_stats(buf, area_stats, &datos_g, p.mostrar_lectura, t, p, ui.demo_valor);
+    let etiquetas = if uso {
+        ("CPU", "GPU", "%")
+    } else {
+        (menu::tr_ref(p, "ESCRITURA", "WRITE"), menu::tr_ref(p, "LECTURA", "READ"), "tok/s")
+    };
+    dibujar_stats(buf, area_stats, &datos_g, mostrar_lectura, t, p, ui.demo_valor, etiquetas);
 }
 
 /// Une dos áreas (para la gráfica única cuando se oculta la lectura).
@@ -1079,6 +1123,7 @@ fn dibujar_stats(
     t: &Tema,
     p: &Preferencias,
     demo: Option<f64>,
+    etiquetas: (&str, &str, &str),
 ) {
     if area.is_empty() {
         return;
@@ -1092,13 +1137,13 @@ fn dibujar_stats(
         fila_esc.left() + 1,
         fila_esc.top(),
         ancho,
-        menu::tr_ref(p, "ESCRITURA", "WRITE"),
+        etiquetas.0,
         t.escritura,
         demo.unwrap_or(d.actual_escritura),
         d.pico_escritura,
         d.media_escritura,
         hay_media,
-        dos,
+        etiquetas.2,
         p,
         t,
     );
@@ -1108,13 +1153,13 @@ fn dibujar_stats(
             fila_lec.left() + 1,
             fila_lec.top(),
             ancho,
-            menu::tr_ref(p, "LECTURA", "READ"),
+            etiquetas.1,
             t.lectura,
             demo.unwrap_or(d.actual_lectura),
             d.pico_lectura,
             d.media_lectura,
             hay_media,
-            dos,
+            etiquetas.2,
             p,
             t,
         );
@@ -1135,7 +1180,7 @@ fn bloque_digital(
     pico: f64,
     media: f64,
     hay_media: bool,
-    _dos: bool,
+    unidad: &str,
     p: &Preferencias,
     t: &Tema,
 ) {
@@ -1155,13 +1200,13 @@ fn bloque_digital(
             x_unidad,
             y.saturating_add(3),
             ancho.saturating_sub(x_unidad - x),
-            "tok/s",
+            unidad,
             t.atenuado,
             t.fondo,
             false,
         );
     } else {
-        let texto = format!("{} tok/s", crate::tema::tok_s(actual));
+        let texto = format!("{} {unidad}", crate::tema::tok_s(actual));
         escribir(buf, x, y.saturating_add(1), ancho, &texto, color, t.fondo, false);
     }
 
@@ -1174,7 +1219,7 @@ fn bloque_digital(
             y2,
             ancho,
             menu::tr_ref(p, "pico", "peak"),
-            &format!("{} tok/s", crate::tema::tok_s(pico)),
+            &format!("{} {unidad}", crate::tema::tok_s(pico)),
             t,
         );
         linea_atenuada(
@@ -1183,7 +1228,7 @@ fn bloque_digital(
             y2,
             ancho,
             menu::tr_ref(p, "media", "avg"),
-            &format!("{} tok/s", crate::tema::tok_s(media)),
+            &format!("{} {unidad}", crate::tema::tok_s(media)),
             t,
         );
     }
@@ -1195,6 +1240,18 @@ fn linea_atenuada(buf: &mut Buffer, x: u16, y: u16, ancho: u16, etiqueta: &str, 
     cursor = escribir(buf, cursor, y, 1, " ", t.atenuado, t.fondo, false);
     escribir(buf, cursor, y, ancho.saturating_sub(cursor - x), valor, t.atenuado, t.fondo, false);
     y.saturating_add(1)
+}
+
+/// Datos del panel ¹ en modo uso: CPU como «escritura» y GPU como «lectura».
+fn preparar_datos_uso(datos: &Instantanea, ventana: Ventana) -> DatosGrafica {
+    let mut copia = datos.clone();
+    if let Some(c) = copia.chat.as_mut() {
+        for h in &mut c.historia {
+            h.escritura = h.cpu.map(f64::from);
+            h.lectura = h.gpu.map(f64::from);
+        }
+    }
+    preparar_datos_grafica(&copia, ventana)
 }
 
 fn preparar_datos_grafica(datos: &Instantanea, ventana: Ventana) -> DatosGrafica {
@@ -1303,6 +1360,18 @@ fn actualizar_hist_tok(ui: &mut EstadoUI, datos: &Instantanea) {
     }
     let ahora = ui.inicio.elapsed().as_secs_f64();
     for (i, slot) in slots.iter().enumerate() {
+        // El adaptador ya da la velocidad (vLLM): se muestrea tal cual.
+        if let Some(v) = slot.tok_s {
+            let ultimo = ui.hist_tok[i].back().map_or(f64::NEG_INFINITY, |(t, _)| *t);
+            if ahora - ultimo >= 0.5 {
+                let h = &mut ui.hist_tok[i];
+                h.push_back((ahora, v.clamp(0.0, 500.0)));
+                while h.front().is_some_and(|(t, _)| ahora - t > 60.0) {
+                    h.pop_front();
+                }
+            }
+            continue;
+        }
         let g_now = slot.generados.unwrap_or(0) as f64;
         match ui.prev_tok[i] {
             Some((g_prev, t_prev)) if ahora - t_prev >= 0.5 => {
@@ -1576,8 +1645,17 @@ fn dibujar_fila_slot(
     } else {
         escribir_derecha(buf, cols.toks, y, COL_TOKS, "—", t.terciario, fondo, false);
     }
-    let escritos = slot.generados.unwrap_or(0);
-    escribir_derecha(buf, cols.escritos, y, COL_ESCRITOS, &crate::tema::miles(escritos), t.texto, fondo, false);
+    // Sin detalle por conversación (vLLM): ni escritos ni contexto, guiones.
+    let sin_detalle =
+        slot.prompt.is_none() && slot.cache.is_none() && slot.procesados.is_none() && slot.generados.is_none();
+    match slot.generados {
+        Some(e) => {
+            escribir_derecha(buf, cols.escritos, y, COL_ESCRITOS, &crate::tema::miles(e), t.texto, fondo, false);
+        }
+        None => {
+            escribir_derecha(buf, cols.escritos, y, COL_ESCRITOS, "—", t.terciario, fondo, false);
+        }
+    }
 
     // Minigráfica de tok/s (últimos 60 s) en el mismo modo relleno del punto 1
     // (1 fila); celda en blanco si todas las muestras son < 0.5 tok/s o no hay
@@ -1636,10 +1714,10 @@ fn dibujar_fila_slot(
         dibujar_barra(buf, Rect::new(cols.barra, y, cols.barra_ancho, 1), &segmentos, pista, fondo, 1);
     }
 
-    let usado_txt =
-        format!("{} / {}", crate::tema::abreviar_tokens(usado as u64), crate::tema::abreviar_tokens(n_ctx as u64));
+    let usado_txt = if sin_detalle { "—".to_string() } else { crate::tema::abreviar_tokens(usado as u64) };
+    let usado_txt = format!("{usado_txt} / {}", crate::tema::abreviar_tokens(n_ctx as u64));
     escribir_derecha(buf, cols.ctx, y, COL_CTX, &usado_txt, t.atenuado, fondo, false);
-    let pct_txt = format!("{} %", crate::tema::tok_s(pct));
+    let pct_txt = if sin_detalle { "— %".to_string() } else { format!("{} %", crate::tema::tok_s(pct)) };
     escribir_derecha(buf, cols.pct, y, COL_PCT, &pct_txt, t.atenuado, fondo, false);
 }
 
@@ -1869,6 +1947,55 @@ fn campo_derecha(
     escribir(buf, x + 1, *y, 18, etiqueta, t.atenuado, t.fondo, false);
     escribir_derecha(buf, x + 19, *y, ancho.saturating_sub(20), valor, fg_valor, t.fondo, false);
     *y = y.saturating_add(1);
+}
+
+/// Modelos cargados (Ollama), en el sitio de las conversaciones: memoria,
+/// dónde está (GPU, CPU o repartido), contexto y hora a la que se descarga.
+fn dibujar_modelos(buf: &mut Buffer, area: Rect, modelos: &[crate::datos::ModeloCargado], t: &Tema, p: &Preferencias) {
+    let block = panel_con_tecla("²", menu::tr_ref(p, "modelos cargados", "loaded models"), t.lectura, t);
+    let inner = block.inner(area);
+    block.render(area, buf);
+    if inner.is_empty() {
+        return;
+    }
+    rellenar(buf, inner, t.fondo);
+    let x0 = inner.left() + 1;
+    let ancho_nombre = inner.width.saturating_sub(46).clamp(12, 48);
+    let columnas = |nombre: &str, mem: &str, donde: &str, ctx: &str, expira: &str| {
+        format!("{nombre:<an$}  {mem:>9}  {donde:<9}  {ctx:>8}  {expira:>11}", an = ancho_nombre as usize)
+    };
+    let cab = columnas(
+        menu::tr_ref(p, "modelo", "model"),
+        menu::tr_ref(p, "memoria", "memory"),
+        menu::tr_ref(p, "en", "on"),
+        menu::tr_ref(p, "contexto", "context"),
+        menu::tr_ref(p, "se descarga", "unloads at"),
+    );
+    escribir(buf, x0 + 2, inner.top(), inner.width.saturating_sub(3), &cab, t.terciario, t.fondo, false);
+    for (i, m) in modelos.iter().enumerate() {
+        let y = inner.top() + 1 + i as u16;
+        if y >= inner.bottom() {
+            break;
+        }
+        let parte_gpu = if m.gib > 0.0 { m.gib_gpu / m.gib } else { 0.0 };
+        let donde = if parte_gpu >= 0.995 {
+            "GPU".to_string()
+        } else if parte_gpu <= 0.005 {
+            "CPU".to_string()
+        } else {
+            format!("{:.0} % GPU", parte_gpu * 100.0)
+        };
+        let ctx = m.contexto.map_or("—".to_string(), |c| crate::tema::abreviar_tokens(c).replace(' ', ""));
+        let fila = columnas(
+            &truncar(&m.nombre, ancho_nombre as usize),
+            &format!("{:.1} GiB", m.gib),
+            &donde,
+            &ctx,
+            m.expira.as_deref().unwrap_or("—"),
+        );
+        let cursor = escribir(buf, x0, y, 2, "● ", t.estado_escribiendo, t.fondo, false);
+        escribir(buf, cursor, y, inner.width.saturating_sub(3), &fila, t.texto, t.fondo, false);
+    }
 }
 
 /// Nombres cortos de servicios, por identificador.
@@ -2223,10 +2350,24 @@ fn dibujar_tarjeta(
     // ancho con toda la altura sobrante; la base (conversaciones, última
     // respuesta, RAM, temperaturas y cola) va pegada abajo.
     let y_num = inner.top() + 2;
-    let d = preparar_datos_grafica(datos, Ventana::Min60);
+    let chat = datos.chat.as_ref();
+    // Sin velocidad publicada (Ollama): uso de CPU (y GPU) de la máquina.
+    let uso = chat.is_some_and(|c| {
+        !c.historia.is_empty()
+            && c.historia.iter().all(|h| h.escritura.is_none() && h.lectura.is_none())
+            && c.historia.iter().any(|h| h.cpu.is_some() || h.gpu.is_some())
+    });
+    let unidad = if uso { "%" } else { "tok/s" };
+    let d = if uso { preparar_datos_uso(datos, Ventana::Min60) } else { preparar_datos_grafica(datos, Ventana::Min60) };
     let valor = demo.unwrap_or(d.actual_escritura);
-    let n_slots = datos.chat.as_ref().map_or(0, |c| c.slots.len());
-    let base_fija = 4usize; // última respuesta, RAM, temperaturas, cola
+    let modelos: &[crate::datos::ModeloCargado] = chat.map_or(&[], |c| &c.modelos);
+    let n_slots = if modelos.is_empty() { chat.map_or(0, |c| c.slots.len()) } else { modelos.len() };
+    // Líneas fijas de abajo: última respuesta (si el motor la da), RAM (si
+    // hay), temperaturas y cola (solo con API de director).
+    let con_respuesta = chat.is_some_and(|c| c.ultima.is_some() || c.totales.is_some());
+    let con_ram = datos.estado.as_ref().and_then(|e| e.memoria.as_ref()).is_some_and(|m| m.total_gib.is_some());
+    let con_cola = datos.estado.as_ref().is_some_and(|e| !e.modos.is_empty() || !e.trabajos.is_empty());
+    let base_fija = usize::from(con_respuesta) + usize::from(con_ram) + 1 + usize::from(con_cola);
     let disponible = (inner.height as usize).saturating_sub(2 + 3);
     let n_conv = n_slots.min(disponible.saturating_sub(base_fija + 1));
     let alto_base = (n_conv + base_fija) as u16;
@@ -2235,14 +2376,24 @@ fn dibujar_tarjeta(
     let texto = crate::tema::tok_s(valor);
     let fin_numero = bloques::numero_grande(buf, x0, y_num, &texto, col(color_numero), t.fondo, 20);
     let x_unidad = fin_numero.saturating_add(1);
-    let mut x_stats = escribir(buf, x_unidad, y_num.saturating_add(2), 6, "tok/s", col(t.atenuado), t.fondo, false);
+    let mut x_stats = escribir(buf, x_unidad, y_num.saturating_add(2), 6, unidad, col(t.atenuado), t.fondo, false);
     x_stats = x_stats.saturating_add(3);
     let ancho_stats = inner.right().saturating_sub(x_stats).saturating_sub(1);
     if ancho_stats >= 12 {
+        let hay_gpu = chat.is_some_and(|c| c.historia.iter().any(|h| h.gpu.is_some()));
+        let tercera = if uso {
+            ("GPU", if hay_gpu { format!("{} %", crate::tema::tok_s(d.actual_lectura)) } else { "—".into() })
+        } else {
+            (menu::tr_ref(p, "lectura", "read"), format!("{} tok/s", crate::tema::tok_s(d.actual_lectura)))
+        };
         let lineas = [
-            (menu::tr_ref(p, "pico", "peak"), format!("{} tok/s", crate::tema::tok_s(d.pico_escritura)), t.atenuado),
-            (menu::tr_ref(p, "media", "avg"), format!("{} tok/s", crate::tema::tok_s(d.media_escritura)), t.atenuado),
-            (menu::tr_ref(p, "lectura", "read"), format!("{} tok/s", crate::tema::tok_s(d.actual_lectura)), t.lectura),
+            (menu::tr_ref(p, "pico", "peak"), format!("{} {unidad}", crate::tema::tok_s(d.pico_escritura)), t.atenuado),
+            (
+                menu::tr_ref(p, "media", "avg"),
+                format!("{} {unidad}", crate::tema::tok_s(d.media_escritura)),
+                t.atenuado,
+            ),
+            (tercera.0, tercera.1, t.lectura),
         ];
         for (k, (etq, val, c)) in lineas.iter().enumerate() {
             let yy = y_num.saturating_add(k as u16);
@@ -2258,7 +2409,7 @@ fn dibujar_tarjeta(
     let chart_h = fin_chart.saturating_sub(y_chart);
     if chart_h >= 2 {
         let ancho_eje = 5u16;
-        let tope = (d.max_escritura * 1.1).max(50.0);
+        let tope = if uso { 100.0 } else { (d.max_escritura * 1.1).max(50.0) };
         let _ = escribir_derecha(
             buf,
             x0,
@@ -2303,7 +2454,26 @@ fn dibujar_tarjeta(
 
     // Mini-barras de contexto: una por línea a todo el ancho de la tarjeta.
     let mut y = inner.bottom().saturating_sub(alto_base);
-    if let Some(chat) = datos.chat.as_ref() {
+    // Ollama: una línea por modelo cargado en lugar de conversaciones.
+    for m in modelos.iter().take(n_conv) {
+        let parte_gpu = if m.gib > 0.0 { m.gib_gpu / m.gib } else { 0.0 };
+        let donde = if parte_gpu >= 0.995 {
+            "GPU".to_string()
+        } else if parte_gpu <= 0.005 {
+            "CPU".to_string()
+        } else {
+            format!("{:.0} % GPU", parte_gpu * 100.0)
+        };
+        let ctx = m.contexto.map_or("—".to_string(), |c| crate::tema::abreviar_tokens(c).replace(' ', ""));
+        let datos_m = format!("{:.1} GiB · {donde} · {ctx}", m.gib);
+        let x = escribir(buf, x0, y, 2, "● ", col(t.estado_escribiendo), t.fondo, false);
+        let x_datos = inner.right().saturating_sub(datos_m.chars().count() as u16 + 1);
+        let ancho_nombre = x_datos.saturating_sub(x).saturating_sub(1);
+        escribir(buf, x, y, ancho_nombre, &truncar(&m.nombre, ancho_nombre as usize), col(t.texto), t.fondo, false);
+        escribir(buf, x_datos, y, datos_m.chars().count() as u16, &datos_m, col(t.atenuado), t.fondo, false);
+        y = y.saturating_add(1);
+    }
+    if let Some(chat) = datos.chat.as_ref().filter(|_| modelos.is_empty()) {
         let pista = mezclar(t.fondo, t.texto, 0.08);
         for slot in chat.slots.iter().take(n_conv) {
             if y >= inner.bottom() {
@@ -2321,6 +2491,8 @@ fn dibujar_tarjeta(
             let generados = slot.generados.unwrap_or(0) as f64;
             let usado = cache + procesados + generados;
             let pct = (usado / n_ctx) * 100.0;
+            let sin_detalle =
+                slot.prompt.is_none() && slot.cache.is_none() && slot.procesados.is_none() && slot.generados.is_none();
             let mut segmentos = vec![
                 (cache / n_ctx, col(t.seg_cache)),
                 (procesados / n_ctx, col(t.seg_prompt)),
@@ -2343,7 +2515,7 @@ fn dibujar_tarjeta(
             }
             let usado_txt = format!(
                 "{} / {}",
-                crate::tema::abreviar_tokens(usado as u64),
+                if sin_detalle { "—".to_string() } else { crate::tema::abreviar_tokens(usado as u64) },
                 crate::tema::abreviar_tokens(n_ctx as u64)
             );
             let x = escribir_derecha(buf, x_vals, y, ancho_ctx, &usado_txt, col(t.atenuado), t.fondo, false);
@@ -2352,7 +2524,7 @@ fn dibujar_tarjeta(
                 x,
                 y,
                 ancho_pct,
-                &format!("{} %", crate::tema::tok_s(pct)),
+                &if sin_detalle { "— %".to_string() } else { format!("{} %", crate::tema::tok_s(pct)) },
                 col(t.atenuado),
                 t.fondo,
                 false,
@@ -2362,7 +2534,7 @@ fn dibujar_tarjeta(
     }
 
     // Línea «última respuesta: N tok/s · 1er token N ms».
-    if y < inner.bottom() {
+    if con_respuesta && y < inner.bottom() {
         let etiqueta = menu::tr_ref(p, "última respuesta:", "last response:");
         let valor = match datos.chat.as_ref().and_then(|c| c.ultima.as_ref()) {
             Some(u) => format!(
@@ -2410,9 +2582,14 @@ fn dibujar_tarjeta(
         let texto_temp = temps.map_or_else(
             || "—".to_string(),
             |x| {
-                let (v1, u1) = temp_unidad(x.cpu.unwrap_or(0.0), p);
-                let (v2, _) = temp_unidad(x.gpu.unwrap_or(0.0), p);
-                let mut s = format!("{v1:.0} {u1} · {v2:.0} {u1}");
+                // Cada temperatura con su unidad, o «—» si no se lee.
+                let una = |v: Option<f64>| {
+                    v.map_or("—".to_string(), |v| {
+                        let (v, u) = temp_unidad(v, p);
+                        format!("{v:.0} {u}")
+                    })
+                };
+                let mut s = format!("CPU {} · GPU {}", una(x.cpu), una(x.gpu));
                 if let Some(w) = x.vatios {
                     s.push_str(&format!(" · {w:.0} W"));
                 }
@@ -2432,8 +2609,8 @@ fn dibujar_tarjeta(
         y = y.saturating_add(1);
     }
 
-    // Cola (en curso · pendientes).
-    if y < inner.bottom() {
+    // Cola (en curso · pendientes), solo con API de director.
+    if con_cola && y < inner.bottom() {
         let cola = datos.estado.as_ref().map_or((0, 0), |e| {
             let en_curso = e.trabajos.iter().filter(|trabajo| rank_trabajo(trabajo) == 0).count();
             let pendientes = e.trabajos.iter().filter(|trabajo| rank_trabajo(trabajo) == 1).count();

@@ -179,7 +179,13 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     fn servidor(nombre: &str) -> Servidor {
-        Servidor { nombre: nombre.to_string(), director: format!("http://{nombre}:7575"), chat: None, url: None }
+        Servidor {
+            nombre: nombre.to_string(),
+            director: format!("http://{nombre}:7575"),
+            chat: None,
+            url: None,
+            motor: None,
+        }
     }
 
     /// Espera a que `cond` sea cierto o al máximo `max` (falla el test).

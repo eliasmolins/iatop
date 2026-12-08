@@ -4,14 +4,14 @@
 
 ### `htop` for your AI servers 🧠⚡
 
-**A beautiful, blazing-fast terminal monitor for local LLM inference.**
+**A beautiful, blazing-fast terminal monitor for local LLM inference** — llama.cpp, vLLM and Ollama.
 Watch tokens fly, conversations fill their context, GPUs heat up and queues drain —
 on one machine or a whole fleet, live, from any terminal.
 
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/built%20with-Rust%20🦀-orange.svg)](https://www.rust-lang.org)
 [![ratatui](https://img.shields.io/badge/TUI-ratatui-8b5cf6.svg)](https://ratatui.rs)
-![Status](https://img.shields.io/badge/version-0.1.0-f59e0b.svg)
+![Status](https://img.shields.io/badge/version-0.2.0-f59e0b.svg)
 
 [English](README.md) · [Español](README.es.md)
 
@@ -53,12 +53,21 @@ curl -fsSL https://raw.githubusercontent.com/eliasmolins/iatop/main/install.sh |
 cargo install --git https://github.com/eliasmolins/iatop
 
 # Run it
-iatop --url http://localhost:8080   # one llama-server, no config needed
+iatop --url http://localhost:8080   # llama.cpp, vLLM or Ollama: detected
+iatop --url http://localhost:11434  # e.g. Ollama
 iatop                               # every server in your config
 iatop gpu-box                       # just one of them
 ```
 
-> 🦙 For per-conversation details start `llama-server` with `--metrics` (and keep `/slots` enabled, the default).
+iatop **detects the engine** from the endpoints the server answers; set `motor = "vllm"` (or `--motor vllm`) to skip
+the guess. What each engine can show:
+
+- 🦙 **llama.cpp / halogen** — everything: live speed, one row per slot with its context, last answer, totals.
+  Start `llama-server` with `--metrics` (and keep `/slots` enabled, the default).
+- 🚀 **vLLM** — live speed, one row per running request, last answer (averaged from vLLM's per-request histograms),
+  totals and prefix-cache hit rate. vLLM does not expose each request's context, so rows have no context bar.
+- 🐑 **Ollama** — loaded models with their memory, GPU/CPU split, context and unload time. Ollama publishes no token
+  counters, so instead of tokens/s the top panel shows the machine's CPU and GPU usage (when Ollama runs locally).
 
 > 💡 The first run creates `~/.config/iatop/config.toml` with a commented example. Edit it and you're done.
 
@@ -70,9 +79,11 @@ iatop gpu-box                       # just one of them
 |---|---|---|
 | 🦙 **llama.cpp** `llama-server` | `/props`, `/slots`, `/metrics` | ✅ |
 | ⚡ **halogen** and other llama.cpp-compatible servers | `/props`, `/slots`, `/metrics` (+ optional live bridge) | ✅ |
-| 🚀 **vLLM** | `/metrics` (Prometheus) | 🗺️ planned |
-| 🐑 **Ollama** | `/api/ps`, `/api/version` | 🗺️ planned |
+| 🚀 **vLLM** `vllm serve` | `/v1/models`, `/version`, `/metrics` | ✅ |
+| 🐑 **Ollama** | `/api/version`, `/api/ps` | ✅ |
 | 🎛️ **Director API** (modes, job queue, services) | `/api/estado`, `/api/chat` | ✅ |
+
+<div align="center"><img src="docs/engines.png" alt="iatop overview with a vLLM server (live tokens per second, running requests) and an Ollama server (CPU usage and loaded models)" width="900"></div>
 
 Missing yours? Engines are small, self-contained adapters — see [Contributing](#-contributing). 💛
 
@@ -91,7 +102,12 @@ url    = "http://localhost:8080"        # a llama-server (or compatible)
 
 [[servidor]]
 nombre = "gpu-box"
-url    = "http://192.0.2.10:8080"
+url    = "http://192.0.2.10:8000"
+motor  = "vllm"                         # optional: llama.cpp, vllm or ollama
+
+[[servidor]]
+nombre = "ollama"
+url    = "http://localhost:11434"
 
 # A server behind a director API (modes, job queue, services):
 # [[servidor]]

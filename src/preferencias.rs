@@ -224,6 +224,9 @@ pub fn guardar(ruta: &Path, servidores: Option<&[iatop_servidores::config::Servi
                 if let Some(url) = &s.url {
                     t.insert("url".into(), toml::Value::String(url.clone()));
                 }
+                if let Some(motor) = &s.motor {
+                    t.insert("motor".into(), toml::Value::String(motor.clone()));
+                }
                 if !s.director.is_empty() {
                     t.insert("director".into(), toml::Value::String(s.director.clone()));
                 }

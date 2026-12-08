@@ -4,7 +4,7 @@
 
 ### El `htop` de tus servidores de IA 🧠⚡
 
-**Un monitor de terminal precioso y rapidísimo para modelos de lenguaje locales.**
+**Un monitor de terminal precioso y rapidísimo para modelos de lenguaje locales**: llama.cpp, vLLM y Ollama.
 Mira volar los tokens, cómo se llena el contexto de cada conversación, cómo se calienta la GPU y cómo avanza la cola —
 en una máquina o en toda una flota, en vivo, desde cualquier terminal.
 
@@ -54,12 +54,23 @@ curl -fsSL https://raw.githubusercontent.com/eliasmolins/iatop/main/install.sh |
 cargo install --git https://github.com/eliasmolins/iatop
 
 # Y a mirar
-iatop --url http://localhost:8080   # un llama-server, sin configuración
+iatop --url http://localhost:8080   # llama.cpp, vLLM u Ollama: se detecta
+iatop --url http://localhost:11434  # p. ej. Ollama
 iatop                               # todos los servidores de tu configuración
 iatop gpu-box                       # solo uno
 ```
 
-> 🦙 Para ver el detalle por conversación arranca `llama-server` con `--metrics` (y deja `/slots` activo, como viene).
+iatop **detecta el motor** por las rutas que responde el servidor; con `motor = "vllm"` (o `--motor vllm`) te ahorras
+la detección. Qué puede mostrar cada uno:
+
+- 🦙 **llama.cpp / halogen**: todo, velocidad en vivo, una fila por conversación con su contexto, última respuesta y
+  totales. Arranca `llama-server` con `--metrics` (y deja `/slots` activo, como viene).
+- 🚀 **vLLM**: velocidad en vivo, una fila por petición en curso, última respuesta (media de los histogramas por
+  petición de vLLM), totales y aciertos de la caché de prefijos. vLLM no publica el contexto de cada petición, así que
+  las filas no llevan barra de contexto.
+- 🐑 **Ollama**: modelos cargados con su memoria, reparto GPU/CPU, contexto y hora de descarga. Ollama no publica
+  contadores de tokens, así que en lugar de tokens/s el panel de arriba muestra el uso de CPU y GPU de la máquina
+  (cuando Ollama corre en local).
 
 > 💡 La primera vez crea `~/.config/iatop/config.toml` con un ejemplo comentado. Lo editas y listo.
 
@@ -71,9 +82,11 @@ iatop gpu-box                       # solo uno
 |---|---|---|
 | 🦙 **llama.cpp** `llama-server` | `/props`, `/slots`, `/metrics` | ✅ |
 | ⚡ **halogen** y otros servidores compatibles con llama.cpp | `/props`, `/slots`, `/metrics` (+ puente opcional en vivo) | ✅ |
-| 🚀 **vLLM** | `/metrics` (Prometheus) | 🗺️ previsto |
-| 🐑 **Ollama** | `/api/ps`, `/api/version` | 🗺️ previsto |
+| 🚀 **vLLM** `vllm serve` | `/v1/models`, `/version`, `/metrics` | ✅ |
+| 🐑 **Ollama** | `/api/version`, `/api/ps` | ✅ |
 | 🎛️ **API de director** (modos, cola de trabajos, servicios) | `/api/estado`, `/api/chat` | ✅ |
+
+<div align="center"><img src="docs/engines.png" alt="vista general de iatop con un servidor vLLM (tokens por segundo en vivo, peticiones en curso) y uno de Ollama (uso de CPU y modelos cargados)" width="900"></div>
 
 ¿Falta el tuyo? Cada motor es un adaptador pequeño e independiente: mira [Contribuir](#-contribuir). 💛
 
@@ -92,7 +105,12 @@ url    = "http://localhost:8080"        # un llama-server (o compatible)
 
 [[servidor]]
 nombre = "gpu-box"
-url    = "http://192.0.2.10:8080"
+url    = "http://192.0.2.10:8000"
+motor  = "vllm"                         # opcional: llama.cpp, vllm u ollama
+
+[[servidor]]
+nombre = "ollama"
+url    = "http://localhost:11434"
 
 # Un servidor con API de director (modos, cola de trabajos, servicios):
 # [[servidor]]

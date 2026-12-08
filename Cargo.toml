@@ -1,9 +1,9 @@
 [package]
 name = "iatop"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
-description = "htop for your AI servers: a terminal monitor for local LLM inference (llama.cpp, halogen)"
+description = "htop for your AI servers: a terminal monitor for local LLM inference (llama.cpp, vLLM, Ollama)"
 license = "GPL-3.0-or-later"
 authors = ["Elías Molins <https://github.com/eliasmolins>"]
 repository = "https://github.com/eliasmolins/iatop"
@@ -17,7 +17,7 @@ members = ["crates/iatop-servidores"]
 
 [dependencies]
 crossterm = "0.29.0"
-iatop_servidores = { path = "crates/iatop-servidores", version = "0.1.0" }
+iatop_servidores = { path = "crates/iatop-servidores", version = "0.2.0" }
 ratatui = "0.30.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"

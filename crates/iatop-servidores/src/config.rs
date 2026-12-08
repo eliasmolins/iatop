@@ -26,6 +26,10 @@ pub struct Servidor {
     /// `http://localhost:8080`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// Motor del servidor de `url`: `llama.cpp`, `vllm` u `ollama`. Sin él se
+    /// detecta solo al conectar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motor: Option<String>,
     /// URL base de una API de director, p. ej. `http://gpu-box:7575`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub director: String,
@@ -48,8 +52,9 @@ pub const CONFIG_POR_DEFECTO: &str = r#"# iatop configuration — the servers to
 # Add one [[servidor]] block per server. The order is the tab order (keys 1–9).
 #
 #   nombre   · short name (tab name and command-line argument: iatop gpu-box)
-#   url      · a llama.cpp `llama-server` (or compatible), started with
-#              --metrics (and --slots on older versions)
+#   url      · the server: llama.cpp `llama-server` (start it with --metrics),
+#              vLLM (`vllm serve`) or Ollama (http://host:11434)
+#   motor    · optional: llama.cpp, vllm or ollama (detected by default)
 #   director · optional: a director API (modes, services, job queue)
 
 [[servidor]]
@@ -57,8 +62,13 @@ nombre = "local"
 url    = "http://localhost:8080"
 
 # [[servidor]]
+# nombre = "ollama"
+# url    = "http://localhost:11434"
+
+# [[servidor]]
 # nombre = "gpu-box"
-# url    = "http://gpu-box:8080"
+# url    = "http://gpu-box:8000"
+# motor  = "vllm"
 "#;
 
 /// Ruta del archivo de configuración: `$XDG_CONFIG_HOME/iatop/config.toml` o,
@@ -112,8 +122,24 @@ fn parsear_config(texto: &str) -> Result<Config, String> {
         if s.director.trim().is_empty() && s.url.as_deref().is_none_or(|u| u.trim().is_empty()) {
             return Err(format!("servidor «{}»: falta «url» (o «director»)", s.nombre));
         }
+        if let Some(m) = s.motor.as_deref()
+            && normalizar_motor(m).is_none()
+        {
+            return Err(format!("servidor «{}»: motor «{m}» desconocido (usa llama.cpp, vllm u ollama)", s.nombre));
+        }
     }
     Ok(cfg)
+}
+
+/// Nombre canónico de un motor (`llama.cpp`, `vllm`, `ollama`), o `None` si
+/// no se reconoce.
+pub fn normalizar_motor(m: &str) -> Option<&'static str> {
+    match m.trim().to_lowercase().replace(['-', '_', ' '], "").as_str() {
+        "llama.cpp" | "llamacpp" | "llama" | "llamaserver" | "halogen" => Some("llama.cpp"),
+        "vllm" => Some("vllm"),
+        "ollama" => Some("ollama"),
+        _ => None,
+    }
 }
 
 /// Convierte un error de TOML en un mensaje claro en español: la línea
@@ -158,7 +184,20 @@ pub fn seleccionar(args: &[String], cfg: &Config) -> Result<Vec<Servidor>, Strin
             .filter(|s| !s.starts_with("--"))
             .ok_or_else(|| "--url necesita una URL, p. ej. --url http://localhost:8080".to_string())?;
         let nombre = host_de(url).ok_or_else(|| format!("URL no válida «{url}»: no se puede extraer el host"))?;
-        return Ok(vec![Servidor { nombre, url: Some(url.clone()), ..Servidor::default() }]);
+        let motor = match args.iter().position(|a| a == "--motor") {
+            Some(i) => {
+                let m = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--motor necesita un nombre: llama.cpp, vllm u ollama".to_string())?;
+                Some(
+                    normalizar_motor(m)
+                        .ok_or_else(|| format!("motor «{m}» desconocido (usa llama.cpp, vllm u ollama)"))?
+                        .to_string(),
+                )
+            }
+            None => None,
+        };
+        return Ok(vec![Servidor { nombre, url: Some(url.clone()), motor, ..Servidor::default() }]);
     }
     if let Some(pos) = args.iter().position(|a| a == "--director") {
         return servidor_suelto(args, pos);
@@ -199,7 +238,7 @@ fn servidor_suelto(args: &[String], pos: usize) -> Result<Vec<Servidor>, String>
         return Err(format!("argumentos no reconocidos tras --director/--chat: {}", args[i..].join(" ")));
     }
 
-    Ok(vec![Servidor { nombre, director: url.clone(), chat, url: None }])
+    Ok(vec![Servidor { nombre, director: url.clone(), chat, url: None, motor: None }])
 }
 
 /// Extrae el host de una URL (`http://gpu-box:7575` → `gpu-box`).
@@ -229,6 +268,7 @@ mod tests {
     fn servidor(nombre: &str, director: &str, chat: Option<&str>) -> Servidor {
         Servidor {
             url: None,
+            motor: None,
             nombre: nombre.to_string(),
             director: director.to_string(),
             chat: chat.map(str::to_string),
@@ -362,5 +402,17 @@ mod tests {
         assert_eq!(host_de("https://ejemplo.com/ruta").as_deref(), Some("ejemplo.com"));
         assert_eq!(host_de("192.0.2.10:7575").as_deref(), Some("192.0.2.10"));
         assert_eq!(host_de("http://"), None);
+    }
+
+    #[test]
+    fn motor_en_config_y_en_argumentos() {
+        let cfg = parsear_config("[[servidor]]\nnombre = \"v\"\nurl = \"http://h:8000\"\nmotor = \"vLLM\"\n").unwrap();
+        assert_eq!(cfg.servidor[0].motor.as_deref(), Some("vLLM"));
+        assert!(parsear_config("[[servidor]]\nnombre = \"v\"\nurl = \"http://h\"\nmotor = \"tgi\"\n").is_err());
+        let args: Vec<String> =
+            ["--url", "http://h:11434", "--motor", "ollama"].iter().map(|s| s.to_string()).collect();
+        let sel = seleccionar(&args, &Config::default()).unwrap();
+        assert_eq!(sel[0].motor.as_deref(), Some("ollama"));
+        assert_eq!(normalizar_motor("llama-cpp"), Some("llama.cpp"));
     }
 }

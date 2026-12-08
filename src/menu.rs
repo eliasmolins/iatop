@@ -1100,6 +1100,8 @@ pub fn dibujar_ayuda(buf: &mut Buffer, area: Rect, p: &Preferencias, t: &Tema) {
     titulo(buf, &mut y, der, &tr(p, "De dónde sale cada dato", "Where each datum comes from"), t);
     let fuentes = [
         "llama.cpp   /props  /slots  /metrics".to_string(),
+        "vLLM        /v1/models  /version  /metrics".to_string(),
+        "Ollama      /api/version  /api/ps".to_string(),
         format!("director    :7575/api/chat  /api/estado  ({})", tr(p, "modo, cola", "mode, queue")),
         format!("{}      :8732/puente/estado", tr(p, "puente", "bridge")),
     ];

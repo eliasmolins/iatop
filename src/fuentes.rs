@@ -58,8 +58,8 @@ struct DatosServidor {
     ultimo_t: Option<f64>,
     /// Instante del último sondeo al director (cadencia de 2 s).
     ultimo_dir: Option<Instant>,
-    /// Estado del adaptador llama.cpp (servidores con `url`).
-    llama: crate::llamacpp::EstadoLlama,
+    /// Estado del adaptador del servidor con `url` (llama.cpp, vLLM, Ollama).
+    motor: crate::motores::EstadoMotor,
 }
 
 /// Estado compartido por todos los hilos de sondeo (un `Mutex` global; cada
@@ -121,19 +121,19 @@ fn sondear_uno(
         return Ok(g.por_servidor.get(&nombre).and_then(|d| d.inst.clone()).unwrap_or_default());
     }
 
-    // Servidor llama.cpp (o compatible): su propio adaptador. El estado se saca
-    // del mapa durante el HTTP y se devuelve después.
+    // Servidor con `url` (llama.cpp, vLLM u Ollama): su propio adaptador. El
+    // estado se saca del mapa durante el HTTP y se devuelve después.
     if servidor.director.trim().is_empty()
         && let Some(url) = servidor.url.as_deref()
     {
-        let mut llama = {
+        let mut motor = {
             let mut g = estado.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut g.por_servidor.entry(nombre.clone()).or_default().llama)
+            std::mem::take(&mut g.por_servidor.entry(nombre.clone()).or_default().motor)
         };
-        let res = crate::llamacpp::sondear(agente, url, &mut llama);
+        let res = crate::motores::sondear(agente, url, servidor.motor.as_deref(), &mut motor);
         let mut g = estado.lock().unwrap_or_else(|e| e.into_inner());
         let d = g.por_servidor.entry(nombre).or_default();
-        d.llama = llama;
+        d.motor = motor;
         if let Ok(inst) = &res {
             d.inst = Some(inst.clone());
         }
@@ -237,10 +237,11 @@ pub fn cargar_red_servidor(servidor: &Servidor) -> Instantanea {
         && let Some(url) = servidor.url.as_deref()
     {
         // Dos sondeos separados medio segundo, para tener velocidad.
-        let mut llama = crate::llamacpp::EstadoLlama::default();
-        let _ = crate::llamacpp::sondear(&agente, url, &mut llama);
+        let mut est = crate::motores::EstadoMotor::default();
+        let motor = servidor.motor.as_deref();
+        let _ = crate::motores::sondear(&agente, url, motor, &mut est);
         std::thread::sleep(Duration::from_millis(500));
-        return crate::llamacpp::sondear(&agente, url, &mut llama).unwrap_or_else(|_| Instantanea::vacia());
+        return crate::motores::sondear(&agente, url, motor, &mut est).unwrap_or_else(|_| Instantanea::vacia());
     }
     let mut inst = Instantanea::vacia();
     if let Ok(chat) = obtener::<ChatApi>(&agente, &format!("{}/api/chat", servidor.director)) {
